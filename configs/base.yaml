@@ -1,0 +1,21 @@
+# Configuración común a todos los experimentos.
+# Todo lo que cambie entre experimentos debe estar aquí, nunca escrito a mano en el código.
+
+dataset: citylearn_challenge_2022_phase_all_plus_evs   # se descarga solo la primera vez
+edificio: Building_2
+
+# El año de datos empieza en agosto. Se divide en 12 bloques de 30 días (720 h):
+# bloque 0 = agosto, 1 = septiembre, 2 = octubre, ..., 11 = julio (aprox.).
+horas_por_bloque: 720
+bloques_entrenamiento: [0, 1, 3, 4, 6, 7, 9, 10]
+bloques_test: [2, 5, 8, 11]            # uno por estación: oct, ene, abr, jul
+
+# Información de precios que ve el agente:
+#   3  -> solo las 28 observaciones de CityLearn (precio + predicción a 1-3 h)
+#   24 -> además, 5 resúmenes de los precios de las próximas 24 h (mercado diario)
+horizonte_precios: 24
+
+semillas: [0, 1, 2, 3, 4]
+
+# Horizontes (h) para los techos con información parcial (programación lineal)
+horizontes_techo: [3, 6, 12, 24]

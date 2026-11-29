@@ -1,10 +1,17 @@
-"""Creación del entorno CityLearn, recompensa por coste y wrapper de precios futuros.
+"""Creación del entorno CityLearn, recompensa por coste y niveles de información.
 
 Uso típico:
     cfg = cargar_config("configs/base.yaml")
-    env = crear_entorno(cfg, bloque=0)
+    env = crear_entorno(cfg, bloque=0)              # nivel de información del YAML
     estado, info = env.reset(seed=0)
     estado, recompensa, terminado, truncado, info = env.step(0.5)   # acción en [-1, 1]
+
+Datos comprobados de CityLearn 3.5.0 con este dataset:
+  - Un paso = 1 hora. Un bloque de 720 h da 719 decisiones (la última hora no se simula).
+  - Acción = fracción de la POTENCIA nominal de la batería (5 kW):
+    acción 1 = cargar 5 kWh esa hora; acción -1 = descargar 5 kWh.
+  - Las columnas *_predicted_1, _2 y _3 NO son predicciones aproximadas: son los valores
+    EXACTOS de dentro de 6, 12 y 24 horas (precio y tiempo).
 """
 import os
 import warnings
@@ -28,8 +35,9 @@ class RecompensaCoste(RewardFunction):
     """Recompensa = -(precio x electricidad comprada a la red) en esta hora.
 
     Maximizar la recompensa equivale a minimizar la factura. La electricidad que
-    se vierte a la red no se paga (consumo neto negativo -> coste 0).
-    La recompensa que trae el dataset es para coches eléctricos y vale 0 sin coche.
+    se vierte a la red no se paga (consumo neto negativo -> coste 0), igual que en
+    el KPI de coste de CityLearn. La recompensa que trae el dataset es para coches
+    eléctricos y vale 0 sin coche.
     """
 
     def calculate(self, observations):
@@ -39,6 +47,16 @@ class RecompensaCoste(RewardFunction):
         ]
         return [-sum(costes)] if self.central_agent else [-c for c in costes]
 
+
+# Niveles de información sobre el futuro que puede ver el agente
+NIVELES_INFO = {
+    # Solo valores de la hora actual: se quitan las 15 columnas *_predicted_* -> 13 variables
+    "sin_futuro": "sin previsiones",
+    # Las 28 observaciones de CityLearn: valores actuales + valores exactos a 6, 12 y 24 h
+    "base": "actual + 6, 12 y 24 h",
+    # base + 5 resúmenes de los precios de las próximas 24 h (mercado diario) -> 33 variables
+    "24h": "base + resumen de las 24 h",
+}
 
 NOMBRES_EXTRA = [
     "precio_relativo_24h",   # precio actual frente a la media de las próximas 24 h (z-score)
@@ -55,16 +73,21 @@ class EntornoBateria:
     - reset() devuelve el estado como vector de NumPy.
     - step(accion) recibe un número en [-1, 1] y devuelve (estado, recompensa,
       terminado, truncado, info) con la recompensa como número.
-    - Si horizonte_precios > 3, añade al estado 5 resúmenes de los precios de las
-      próximas `horizonte_precios` horas (mercado diario: precios publicados con un
-      día de antelación).
+    - `info` elige qué ve el agente del futuro (ver NIVELES_INFO).
     """
 
-    def __init__(self, env, horizonte_precios=24):
+    def __init__(self, env, info="24h"):
+        if info not in NIVELES_INFO:
+            raise ValueError(f"info debe ser uno de {list(NIVELES_INFO)}")
         self.env = env
-        self.h = horizonte_precios
-        self.con_futuro = horizonte_precios > 3
-        self.nombres = list(env.observation_names[0]) + (NOMBRES_EXTRA if self.con_futuro else [])
+        self.info = info
+        self.h = 24
+        todos = list(env.observation_names[0])
+        if info == "sin_futuro":
+            self._columnas = [i for i, n in enumerate(todos) if "_predicted_" not in n]
+        else:
+            self._columnas = list(range(len(todos)))
+        self.nombres = [todos[i] for i in self._columnas] + (NOMBRES_EXTRA if info == "24h" else [])
         edificio = env.buildings[0]
         raiz = env.schema["root_directory"]
         fichero = env.schema["buildings"][edificio.name]["pricing"]
@@ -78,7 +101,7 @@ class EntornoBateria:
 
     def _extra(self):
         t = self.inicio + self.env.time_step
-        fut = np.take(self.precios, range(t, t + self.h), mode="wrap")
+        fut = np.take(self.precios, range(t, t + self.h), mode="wrap")  # precios de t a t+23
         ahora = fut[0]
         return np.array([
             (ahora - fut.mean()) / (fut.std() + 1e-6),
@@ -89,8 +112,8 @@ class EntornoBateria:
         ], dtype=np.float32)
 
     def _estado(self, obs):
-        base = np.asarray(obs[0], dtype=np.float32)
-        return np.concatenate([base, self._extra()]) if self.con_futuro else base
+        base = np.asarray(obs[0], dtype=np.float32)[self._columnas]
+        return np.concatenate([base, self._extra()]) if self.info == "24h" else base
 
     def reset(self, seed=None):
         obs, info = self.env.reset(seed=seed)
@@ -108,7 +131,7 @@ def resolver_dataset(nombre):
     return ruta_local if ruta_local else nombre
 
 
-def crear_entorno(cfg, bloque, horizonte_precios=None):
+def crear_entorno(cfg, bloque, info=None):
     """Crea el entorno para un bloque de 720 h (aprox. un mes) del año."""
     h = cfg["horas_por_bloque"]
     inicio = bloque * h
@@ -121,6 +144,4 @@ def crear_entorno(cfg, bloque, horizonte_precios=None):
         simulation_start_time_step=inicio,
         simulation_end_time_step=inicio + h - 1,
     )
-    if horizonte_precios is None:
-        horizonte_precios = cfg["horizonte_precios"]
-    return EntornoBateria(env, horizonte_precios)
+    return EntornoBateria(env, info or cfg["info"])

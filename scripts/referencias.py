@@ -1,12 +1,14 @@
 """Paso 1: calcula todas las referencias en los bloques de test.
 
-  - Baselines (políticas sencillas) con el estado de 3 h y con el de 24 h
-  - Techo perfecto (programación lineal conociendo todo el futuro)
-  - Techos con horizonte H (3, 6, 12, 24 h)
+  - Baselines (políticas sencillas)
+  - Techo perfecto (programación lineal conociendo todo el futuro del bloque)
+  - Planificadores con horizonte H (1, 3, 6, 12, 24 h): cuánto vale conocer H horas
+  El techo y los planificadores se ejecutan dentro de CityLearn: el optimizador decide
+  y el simulador calcula el coste.
 
 Uso (desde la carpeta del repositorio):
     python scripts/referencias.py configs/base.yaml
-    python scripts/referencias.py configs/base.yaml --rapido     # sin techos por horizonte
+    python scripts/referencias.py configs/base.yaml --rapido     # sin planificadores
 
 Guarda los resultados en results/referencias.csv y muestra un resumen.
 """
@@ -19,17 +21,16 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.baselines import BASELINES_3H, BASELINES_24H  # noqa: E402
+from src.baselines import BASELINES_24H, BASELINES_SIN_FUTURO  # noqa: E402
 from src.entorno import cargar_config, crear_entorno  # noqa: E402
 from src.evaluar import ejecutar_politica  # noqa: E402
-from src.techo import (cargar_datos, coste_sin_bateria, techo_horizonte,  # noqa: E402
-                       techo_perfecto)
+from src.techo import PoliticaHorizonte, cargar_datos  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("config")
-    parser.add_argument("--rapido", action="store_true", help="no calcula los techos por horizonte")
+    parser.add_argument("--rapido", action="store_true", help="no calcula los planificadores")
     args = parser.parse_args()
     cfg = cargar_config(args.config)
     T = cfg["horas_por_bloque"]
@@ -37,11 +38,10 @@ def main():
 
     for bloque in cfg["bloques_test"]:
         print(f"\n=== Bloque {bloque} ===")
-        # --- Baselines: los que no usan el futuro se ejecutan con 3 h; la regla
-        #     del percentil necesita la información de 24 h ---
-        solo_24h = {k: v for k, v in BASELINES_24H.items() if k not in BASELINES_3H}
-        for horizonte, politicas in ((3, BASELINES_3H), (24, solo_24h)):
-            entorno = crear_entorno(cfg, bloque, horizonte_precios=horizonte)
+        # --- Baselines: las reglas sencillas solo miran la hora y el precio actuales;
+        #     la regla del percentil necesita el resumen de las próximas 24 h ---
+        for info, politicas in (("sin_futuro", BASELINES_SIN_FUTURO), ("24h", BASELINES_24H)):
+            entorno = crear_entorno(cfg, bloque, info=info)
             for nombre, politica in politicas.items():
                 semillas = cfg["semillas"] if nombre == "aleatoria" else [cfg["semillas"][0]]
                 for semilla in semillas:
@@ -49,23 +49,24 @@ def main():
                     res = ejecutar_politica(
                         entorno, lambda s: politica(s, entorno.nombres, rng), seed=semilla)
                     res.pop("acciones")
-                    filas.append({"bloque": bloque, "metodo": nombre, "info_h": horizonte,
+                    filas.append({"bloque": bloque, "metodo": nombre, "info": info,
                                   "semilla": semilla, **res})
-                print(f"  {nombre:<22} info {horizonte:>2} h  coste {res['coste']:7.2f} $")
+                print(f"  {nombre:<22} info {info:<10}  coste {res['coste']:7.2f} $")
 
-        # --- Techos (programación lineal) ---
-        datos = cargar_datos(entorno)
-        inicio = bloque * T
-        base = coste_sin_bateria(datos, inicio, T)
-        filas.append({"bloque": bloque, "metodo": "techo_perfecto", "info_h": np.inf,
-                      "coste": techo_perfecto(datos, inicio, T), "coste_lp_sin_bateria": base})
-        print(f"  {'techo_perfecto':<22}            coste {filas[-1]['coste']:7.2f} $")
+        # --- Techo y planificadores: el optimizador decide y CityLearn calcula el coste ---
+        entorno = crear_entorno(cfg, bloque, info="base")
+        datos = cargar_datos(entorno, cfg["eficiencia_modelo_lp"])
+        optimizadores = {"techo_perfecto": ("todo el bloque", PoliticaHorizonte(entorno, datos, None, T))}
         if not args.rapido:
-            for H in cfg["horizontes_techo"]:
-                coste = techo_horizonte(datos, inicio, T, H)
-                filas.append({"bloque": bloque, "metodo": f"techo_{H}h", "info_h": H,
-                              "coste": coste, "coste_lp_sin_bateria": base})
-                print(f"  {'techo_' + str(H) + 'h':<22}            coste {coste:7.2f} $")
+            for H in cfg["horizontes_planificador"]:
+                optimizadores[f"planificador_{H}h"] = (f"{H} h exactas",
+                                                       PoliticaHorizonte(entorno, datos, H, T))
+        for nombre, (info, politica) in optimizadores.items():
+            res = ejecutar_politica(entorno, politica, seed=cfg["semillas"][0])
+            res.pop("acciones")
+            filas.append({"bloque": bloque, "metodo": nombre, "info": info,
+                          "semilla": cfg["semillas"][0], **res})
+            print(f"  {nombre:<22} info {info:<14}  coste {res['coste']:7.2f} $")
 
     df = pd.DataFrame(filas)
     # Ahorro de cada fila respecto a no usar la batería en su mismo bloque
@@ -78,12 +79,11 @@ def main():
     os.makedirs("results", exist_ok=True)
     df.to_csv("results/referencias.csv", index=False)
 
-    resumen = (df.groupby(["metodo", "info_h"])[["ahorro", "pct_techo"]].mean()
+    resumen = (df.groupby(["metodo", "info"])[["ahorro", "pct_techo"]].mean()
                .sort_values("ahorro").reset_index())
     print("\n=== Resumen (media de los bloques de test) ===")
     for _, r in resumen.iterrows():
-        info = "—" if r.info_h == np.inf else f"{r.info_h:g} h"
-        print(f"  {r.metodo:<22} info {info:>5}  ahorro {r.ahorro:7.1%}   % del techo {r.pct_techo:7.1%}")
+        print(f"  {r.metodo:<22} info {r['info']:<14}  ahorro {r.ahorro:7.1%}   % del techo {r.pct_techo:7.1%}")
     print("\nGuardado en results/referencias.csv")
 
 

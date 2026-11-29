@@ -4,18 +4,27 @@
 dataset: citylearn_challenge_2022_phase_all_plus_evs   # se descarga solo la primera vez
 edificio: Building_2
 
-# El año de datos empieza en agosto. Se divide en 12 bloques de 30 días (720 h):
-# bloque 0 = agosto, 1 = septiembre, 2 = octubre, ..., 11 = julio (aprox.).
+# El año de datos empieza el 1 de agosto. Se divide en 12 bloques de 30 días (720 h, que
+# dan 719 decisiones porque la última hora no se simula). Los bloques de test empiezan
+# aprox. el 30 sep (2), 29 dic (5), 29 mar (8) y 27 jun (11): uno por estación.
 horas_por_bloque: 720
 bloques_entrenamiento: [0, 1, 3, 4, 6, 7, 9, 10]
-bloques_test: [2, 5, 8, 11]            # uno por estación: oct, ene, abr, jul
+bloques_test: [2, 5, 8, 11]
 
-# Información de precios que ve el agente:
-#   3  -> solo las 28 observaciones de CityLearn (precio + predicción a 1-3 h)
-#   24 -> además, 5 resúmenes de los precios de las próximas 24 h (mercado diario)
-horizonte_precios: 24
+# Información sobre el futuro que ve el agente:
+#   sin_futuro -> solo valores de la hora actual (13 variables)
+#   base       -> las 28 observaciones de CityLearn: valores actuales + valores EXACTOS
+#                 de dentro de 6, 12 y 24 h (precio y tiempo)
+#   24h        -> base + 5 resúmenes de los precios de las próximas 24 h (33 variables)
+info: 24h
 
 semillas: [0, 1, 2, 3, 4]
 
-# Horizontes (h) para los techos con información parcial (programación lineal)
-horizontes_techo: [3, 6, 12, 24]
+# Planificador de horizonte deslizante (programación lineal): ve las próximas H horas sin
+# error y decide. NO es un techo: sirve para medir cuánto vale conocer H horas de futuro.
+horizontes_planificador: [1, 3, 6, 12, 24]
+
+# Eficiencia de la batería que usa el optimizador. La de CityLearn varía entre 0,78 y 0,90
+# según la potencia. 0,83 es la que mejor reproduce el simulador, calibrada SOLO con los
+# bloques de entrenamiento (el coste real del plan difiere un +0,3 % del previsto).
+eficiencia_modelo_lp: 0.83

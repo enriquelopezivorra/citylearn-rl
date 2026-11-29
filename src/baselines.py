@@ -41,7 +41,7 @@ def regla_precio(estado, nombres, rng):
 def regla_percentil_24h(estado, nombres, rng):
     """Usa los precios del mercado diario: carga si esta hora está entre el 25 %
     más barato de las próximas 24 h y descarga si está entre el 25 % más caro.
-    Solo funciona con horizonte_precios = 24."""
+    Solo funciona con info = "24h"."""
     percentil = estado[nombres.index("percentil_24h")]
     if percentil < 0.25:
         return 0.5
@@ -50,11 +50,12 @@ def regla_percentil_24h(estado, nombres, rng):
     return 0.0
 
 
-# Políticas disponibles con cada versión del estado
-BASELINES_3H = {
+# Políticas que solo usan la hora y el precio actuales (funcionan con cualquier nivel de info)
+BASELINES_SIN_FUTURO = {
     "sin_bateria": sin_bateria,
     "aleatoria": aleatoria,
     "regla_hora": regla_hora,
     "regla_precio": regla_precio,
 }
-BASELINES_24H = {**BASELINES_3H, "regla_percentil_24h": regla_percentil_24h}
+# Políticas que necesitan el resumen de las próximas 24 h (info = "24h")
+BASELINES_24H = {"regla_percentil_24h": regla_percentil_24h}

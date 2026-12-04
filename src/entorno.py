@@ -74,11 +74,20 @@ class EntornoBateria:
     - step(accion) recibe un número en [-1, 1] y devuelve (estado, recompensa,
       terminado, truncado, info) con la recompensa como número.
     - `info` elige qué ve el agente del futuro (ver NIVELES_INFO).
+    - `recompensa` elige la señal de aprendizaje:
+        "coste"  -> r = -(lo que pago esta hora)                 (por defecto)
+        "ahorro" -> r = -(lo que pago) + (lo que pagaría sin batería)
+      Las dos llevan a la misma política óptima, porque lo que pagaría sin
+      batería no depende de lo que haga el agente; pero "ahorro" quita el ruido
+      del consumo de la casa y deja solo el efecto de la batería.
     """
 
-    def __init__(self, env, info="24h"):
+    def __init__(self, env, info="24h", recompensa="coste"):
         if info not in NIVELES_INFO:
             raise ValueError(f"info debe ser uno de {list(NIVELES_INFO)}")
+        if recompensa not in ("coste", "ahorro"):
+            raise ValueError("recompensa debe ser 'coste' o 'ahorro'")
+        self.recompensa = recompensa
         self.env = env
         self.info = info
         self.h = 24
@@ -93,6 +102,12 @@ class EntornoBateria:
         fichero = env.schema["buildings"][edificio.name]["pricing"]
         # Precios del año completo (no solo del bloque), para poder mirar 24 h hacia delante
         self.precios = pd.read_csv(os.path.join(raiz, fichero))["electricity_pricing"].to_numpy()
+        # Coste de cada hora del año SIN batería: precio x lo que habría que comprar (load - solar)
+        cfg_ed = env.schema["buildings"][edificio.name]
+        sim = pd.read_csv(os.path.join(raiz, cfg_ed["energy_simulation"]))
+        pv_kw = cfg_ed["pv"]["attributes"]["nominal_power"]
+        neto = (sim["non_shiftable_load"] - sim["solar_generation"] * pv_kw / 1000).to_numpy()
+        self.coste_sin_bateria = self.precios * np.maximum(neto, 0.0)
         self.inicio = env.episode_tracker.episode_start_time_step
 
     @property
@@ -121,8 +136,12 @@ class EntornoBateria:
         return self._estado(obs), info
 
     def step(self, accion):
+        t = self.inicio + self.env.time_step           # hora del año que se va a simular
         obs, r, term, trunc, info = self.env.step([[float(accion)]])
-        return self._estado(obs), float(r[0]), term, trunc, info
+        r = float(r[0])
+        if self.recompensa == "ahorro":
+            r += self.coste_sin_bateria[t]
+        return self._estado(obs), r, term, trunc, info
 
 
 def resolver_dataset(nombre):
@@ -131,7 +150,7 @@ def resolver_dataset(nombre):
     return ruta_local if ruta_local else nombre
 
 
-def crear_entorno(cfg, bloque, info=None):
+def crear_entorno(cfg, bloque, info=None, recompensa="coste"):
     """Crea el entorno para un bloque de 720 h (aprox. un mes) del año."""
     h = cfg["horas_por_bloque"]
     inicio = bloque * h
@@ -144,4 +163,4 @@ def crear_entorno(cfg, bloque, info=None):
         simulation_start_time_step=inicio,
         simulation_end_time_step=inicio + h - 1,
     )
-    return EntornoBateria(env, info or cfg["info"])
+    return EntornoBateria(env, info or cfg["info"], recompensa)

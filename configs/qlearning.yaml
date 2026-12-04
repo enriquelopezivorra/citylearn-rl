@@ -1,0 +1,9 @@
+# Hiperparámetros del Q-learning tabular
+n_acciones: 9              # cuántas acciones entre -1 y 1 (tiene que ser impar)
+alfa: 0.1                  # cuánto corrige la tabla en cada actualización
+gamma: 0.99                # cuánto importa el futuro (0 = nada, 1 = igual que el presente)
+eps_inicio: 1.0            # al principio explora el 100 % de las veces
+eps_fin: 0.05              # al final explora el 5 %
+fraccion_exploracion: 0.8  # epsilon baja de eps_inicio a eps_fin durante el 80 % de los episodios
+episodios: 800             # episodios de entrenamiento (cada uno = 1 bloque de 720 h)
+recompensa: ahorro         # "coste" o "ahorro" (ver src/entorno.py)

@@ -1,6 +1,7 @@
 
 import numpy as np
 from src.entorno import cargar_config, crear_entorno
+from src.evaluar import ejecutar_politica
 
 FORMAS = {"pequeña": (24, 5, 4), "mediana": (24, 5, 4, 3, 4), "grande": (24, 5, 4, 3, 4, 4)}
 
@@ -101,8 +102,27 @@ def entrenar(cfg, hp, semilla):
 
     return Q, acciones, ahorros
 
+def evaluar(cfg, Q, acciones, tabla):
+    """Examen: juega los bloques de test con epsilon = 0 (sin explorar) y apunta la factura.
+    Devuelve una lista con un diccionario por bloque."""
+    rng = np.random.default_rng(0)            # con epsilon = 0 no se usa, pero elegir_accion lo pide
+    filas = []
+    for bloque in cfg["bloques_test"]:
+        entorno = crear_entorno(cfg, bloque)  # recompensa "coste": aquí medimos la factura real
+
+        def politica(estado):
+            s = discretizar(estado, entorno.nombres, tabla)
+            a = elegir_accion(Q, s, 0, rng)
+            return acciones[a]
+
+        resultado = ejecutar_politica(entorno, politica)
+        filas.append({"bloque": bloque, "coste": resultado["coste"]})
+        print(f"  bloque de test {bloque:2d}: factura {resultado['coste']:.2f} $")
+    return filas
+
 if __name__ == "__main__":
     cfg = cargar_config("configs/base.yaml")
     hp = cargar_config("configs/qlearning.yaml")
-    hp["episodios"] = 80           # prueba rápida (luego usaremos los 2400 del YAML)
+    hp["episodios"] = 80
     Q, acciones, ahorros = entrenar(cfg, hp, semilla=0)
+    evaluar(cfg, Q, acciones, hp["tabla"])

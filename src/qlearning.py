@@ -1,20 +1,38 @@
 
 import numpy as np
+from src.entorno import cargar_config, crear_entorno
 
-def discretizar(estado, nombres):
-    """Convierte el estado (33 números) en 3 enteros: (hora, casilla_soc, casilla_precio)."""
-    # Hora: CityLearn da 1..24, el % 24 lo convierte en 0..23 (te lo doy hecho como ejemplo)
+FORMAS = {"pequeña": (24, 5, 4), "mediana": (24, 5, 4, 3, 4), "grande": (24, 5, 4, 3, 4, 4)}
+
+def discretizar(estado, nombres, tabla="mediana"):
+    """Convierte el estado en cajitas. Cuántas, depende de la tabla: pequeña (3), mediana (5) o grande (6)."""
     hora = int(estado[nombres.index("hour")]) % 24
-
-    # Batería: valor entre 0 y 1 -> cajita 0, 1, 2, 3 o 4
     soc = estado[nombres.index("electrical_storage_soc")]
-    casilla_soc = min(int(soc * 5 ), 4)
-
-    # Precio: percentil entre 0 y 1 -> cajita 0, 1, 2 o 3
+    casilla_soc = min(int(soc * 5), 4)
     percentil = estado[nombres.index("percentil_24h")]
     casilla_precio = min(int(percentil * 4), 3)
+    if tabla == "pequeña":
+        return (hora, casilla_soc, casilla_precio)
 
-    return (hora, casilla_soc, casilla_precio)
+    # Neto: lo que gasta la casa menos lo que dan las placas -> 3 cajitas
+    neto = estado[nombres.index("non_shiftable_load")] - estado[nombres.index("solar_generation")]
+    if neto < 0:
+        casilla_neto = 0          # sobra sol
+    elif neto < 1:
+        casilla_neto = 1      # gasta poco
+    else:
+        casilla_neto = 2        # gasta mucho
+
+    # Horas hasta la hora más cara (0 a 1) -> 4 cajitas
+    cara = estado[nombres.index("horas_a_mas_cara")]
+    casilla_cara = min(int(cara * 4), 3)
+    if tabla == "mediana":
+        return (hora, casilla_soc, casilla_precio, casilla_neto, casilla_cara)
+
+    # Horas hasta la hora más barata (0 a 1) -> 4 cajitas
+    barata = estado[nombres.index("horas_a_mas_barata")]
+    casilla_barata = min(int(barata * 4), 3)
+    return (hora, casilla_soc, casilla_precio, casilla_neto, casilla_cara, casilla_barata)
 
 def crear_acciones(n):
     """Devuelve n acciones repartidas por igual entre -1 (descargar a tope) y 1 (cargar a tope).
@@ -23,9 +41,9 @@ def crear_acciones(n):
         raise ValueError(f"n tiene que ser impar (para que exista el 0), y has puesto {n}")
     return np.linspace(-1, 1, n)
 
-def crear_tabla_q(n_acciones):
-    """Tabla Q llena de ceros: una fila por situación (24 x 5 x 4) y una columna por acción."""
-    return np.zeros((24, 5, 4, n_acciones))
+def crear_tabla_q(n_acciones, tabla="mediana"):
+    """Tabla Q llena de ceros: una casilla por situación y por acción."""
+    return np.zeros(FORMAS[tabla] + (n_acciones,))
 
 
 def elegir_accion(Q, s, epsilon, rng):
@@ -46,18 +64,45 @@ def actualizar(Q, s, a, r, s2, terminado, alfa, gamma):
         objetivo = r + gamma * np.max(Q[s2])
     Q[s][a] += alfa * (objetivo - Q[s][a])
 
+def entrenar(cfg, hp, semilla):
+    """Entrena una tabla Q en los bloques de entrenamiento.
+    Devuelve la tabla Q, las acciones y el ahorro ($) de cada episodio (curva de aprendizaje)."""
+    rng = np.random.default_rng(semilla)
+    acciones = crear_acciones(hp["n_acciones"])
+    Q = crear_tabla_q(hp["n_acciones"], hp["tabla"])
+    bloques = cfg["bloques_entrenamiento"]
+    entornos = {b: crear_entorno(cfg, b, recompensa=hp["recompensa"]) for b in bloques}
+    ahorros = []
+
+    for episodio in range(hp["episodios"]):
+        # epsilon baja en línea recta de eps_inicio a eps_fin, y luego se queda en eps_fin
+        progreso = episodio / (hp["fraccion_exploracion"] * hp["episodios"])
+        epsilon = max(hp["eps_fin"], hp["eps_inicio"] - progreso * (hp["eps_inicio"] - hp["eps_fin"]))
+
+        bloque = bloques[episodio % len(bloques)]      # vamos rotando los 8 meses
+        entorno = entornos[bloque]
+        estado, _ = entorno.reset()
+        s = discretizar(estado, entorno.nombres, hp["tabla"])
+        terminado = False
+        ahorro = 0.0
+
+        while not terminado:
+            a = elegir_accion(Q, s, epsilon, rng)
+            estado, r, terminado, truncado, _ = entorno.step(acciones[a])
+            s2 = discretizar(estado, entorno.nombres, hp["tabla"])
+            actualizar(Q, s, a, r, s2, terminado, hp["alfa"], hp["gamma"])
+            s = s2
+            ahorro += r
+
+        ahorros.append(ahorro)
+        if (episodio + 1) % 40 == 0:
+            media = np.mean(ahorros[-40:])
+            print(f"episodio {episodio + 1:4d}  epsilon {epsilon:.2f}  ahorro medio {media:6.2f} $")
+
+    return Q, acciones, ahorros
+
 if __name__ == "__main__":
-    # Prueba: repetimos el ejemplo de los números
-    Q = crear_tabla_q(5)
-    s, s2 = (14, 4, 0), (15, 4, 0)
-    Q[s2] = [0, 0, 0, 0, 2]          # desde s2, lo mejor vale 2
-    a, r = 4, -0.5
-    actualizar(Q, s, a, r, s2, False, alfa=0.1, gamma=0.99)
-    print("tras 1 vez:", round(Q[s][a], 3))
-    for _ in range(49):
-        actualizar(Q, s, a, r, s2, False, alfa=0.1, gamma=0.99)
-    print("tras 50 veces:", round(Q[s][a], 3))
-    Q2 = crear_tabla_q(5)
-    for _ in range(50):
-        actualizar(Q2, s, a, r, s2, True, alfa=0.1, gamma=0.99)
-    print("si es la ultima hora:", round(Q2[s][a], 3))
+    cfg = cargar_config("configs/base.yaml")
+    hp = cargar_config("configs/qlearning.yaml")
+    hp["episodios"] = 80           # prueba rápida (luego usaremos los 2400 del YAML)
+    Q, acciones, ahorros = entrenar(cfg, hp, semilla=0)

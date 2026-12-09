@@ -1,0 +1,12 @@
+metodo,informacion,ahorro,desviacion,pct_techo,semillas
+Techo perfecto,todo el bloque,34.59,,100.0,1
+Planificador 24 h,24 h exactas,34.54,,99.88,1
+Planificador 12 h,12 h exactas,34.27,,98.85,1
+Double DQN,33 variables (nivel 24h),18.93,1.37,51.26,5
+DQN,33 variables (nivel 24h),18.76,0.96,51.1,5
+Q-learning,5 variables en cajitas,12.86,0.35,32.06,5
+Regla por precio,precio actual,1.75,,4.14,1
+Regla por horario,hora,0.77,,2.16,1
+Regla por percentil 24 h,resumen 24 h,-2.15,,-9.94,1
+Sin batería,—,0.0,,0.0,1
+Aleatoria,—,-59.74,1.7,-184.63,5

@@ -1,0 +1,16 @@
+# Hiperparámetros del DQN y del Double DQN
+doble: false               # false = DQN; true = Double DQN
+info: 24h                  # información que ve la red: sin_futuro (13 variables), base (28) o 24h (33)
+n_acciones: 7              # las mismas acciones que el Q-learning final
+neuronas: 64               # neuronas de cada una de las 2 capas ocultas
+tasa_aprendizaje: 0.001    # cuánto gira los pesos en cada paso (el "α" de la red)
+gamma: 0.99                # cuánto importa el futuro
+lote: 64                   # experiencias por paso de aprendizaje
+memoria: 50000             # experiencias que caben en la memoria (unos 70 meses)
+inicio_aprendizaje: 1000   # empieza a aprender cuando hay estas experiencias guardadas
+actualizar_objetivo: 1000  # cada cuántos pasos se copia la red en la red objetivo
+eps_inicio: 1.0
+eps_fin: 0.05
+fraccion_exploracion: 0.8
+episodios: 400             # episodios de entrenamiento (cada uno = 1 bloque de 720 h)
+recompensa: ahorro

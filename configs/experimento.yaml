@@ -1,0 +1,33 @@
+# Experimento del trabajo: ¿mejora conocer el futuro la gestión de la batería?
+#
+# Fase 0: barrido del umbral de la regla de autoconsumo (sin futuro), elegido en entrenamiento.
+# Fase 1: barridos de cada algoritmo SIN futuro; se elige la configuración con más ahorro en los
+#         bloques de entrenamiento.
+# Fase 2: la configuración elegida de cada algoritmo se entrena también CON futuro (nivel 24h).
+# Todos los agentes tienen la acción extra "hacer autoconsumo", con el umbral elegido en la fase 0.
+
+semillas: [0, 1, 2]
+
+regla_autoconsumo:
+  umbral_precio: [0.0, 0.10, 0.12, 0.15, 0.18, 0.20, 0.22, 0.25]
+
+qlearning:
+  base: configs/qlearning.yaml
+  fijos: {accion_autoconsumo: true, n_acciones: 7, gamma: 0.99, alfa: 0.1, episodios: 1200}
+  barridos:
+    n_acciones: [3, 5, 7, 9, 11]
+    gamma: [0.9, 0.95, 0.97, 0.99, 0.995]
+
+dqn:
+  base: configs/dqn.yaml
+  fijos: {accion_autoconsumo: true, doble: false, tasa_aprendizaje: 0.0003, gamma: 0.99, episodios: 400}
+  barridos:
+    tasa_aprendizaje: [0.0001, 0.0003, 0.001, 0.003, 0.01]
+    gamma: [0.9, 0.95, 0.97, 0.99, 0.995]
+
+double_dqn:
+  base: configs/dqn.yaml
+  fijos: {accion_autoconsumo: true, doble: true, tasa_aprendizaje: 0.0003, gamma: 0.99, episodios: 400}
+  barridos:
+    tasa_aprendizaje: [0.0001, 0.0003, 0.001, 0.003, 0.01]
+    gamma: [0.9, 0.95, 0.97, 0.99, 0.995]

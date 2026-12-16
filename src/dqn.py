@@ -7,6 +7,9 @@ aprenda de forma estable se usan los dos trucos del DQN:
   - red objetivo: una copia de la red, que se actualiza cada cierto tiempo, calcula el objetivo.
 Con doble=True el objetivo es el de Double DQN: la red principal elige la acción y la red
 objetivo la valora.
+Con accion_autoconsumo=True se añade una acción más, "hacer autoconsumo" (guardar justo el sol
+que sobra y, si el precio supera un umbral, cubrir justo lo que gasta la casa): el agente híbrido
+aprende cuándo seguir esa regla y cuándo usar las acciones fijas.
 """
 import copy
 
@@ -15,6 +18,7 @@ import torch
 from torch import nn
 
 from src.entorno import crear_entorno
+from src.baselines import autoconsumo
 from src.evaluar import ejecutar_politica
 from src.qlearning import crear_acciones
 
@@ -47,6 +51,19 @@ class Escalador:
                 estado, _, terminado, _, _ = entorno.step(rng.uniform(-1, 1))
         estados = np.array(estados)
         return Escalador(estados.mean(axis=0), estados.std(axis=0))
+
+
+# --- Acciones: las N fijas y, si se pide, la de autoconsumo --------------------------------
+
+def valor_accion(a, acciones, estado, nombres, hp):
+    """Convierte la posición elegida por la red en la acción para CityLearn."""
+    if a < len(acciones):
+        return acciones[a]
+    return autoconsumo(estado, nombres, hp["umbral_autoconsumo"])     # la acción extra
+
+
+def n_salidas(hp):
+    return hp["n_acciones"] + (1 if hp.get("accion_autoconsumo", False) else 0)
 
 
 # --- Pieza 2: la red neuronal --------------------------------------------------------------
@@ -133,7 +150,7 @@ def entrenar(cfg, hp, semilla):
     escalador = Escalador.desde_entrenamiento(entornos)
     n_estado = next(iter(entornos.values())).n_estado
 
-    red = crear_red(n_estado, hp["n_acciones"], hp["neuronas"])
+    red = crear_red(n_estado, n_salidas(hp), hp["neuronas"])
     red_objetivo = copy.deepcopy(red)
     optimizador = torch.optim.Adam(red.parameters(), lr=hp["tasa_aprendizaje"])
     memoria = Memoria(hp["memoria"], n_estado)
@@ -151,7 +168,7 @@ def entrenar(cfg, hp, semilla):
 
         while not terminado:
             a = elegir_accion(red, s, epsilon, rng)
-            estado, r, terminado, _, _ = entorno.step(acciones[a])
+            estado, r, terminado, _, _ = entorno.step(valor_accion(a, acciones, estado, entorno.nombres, hp))
             s2 = escalador(estado)
             memoria.guardar(s, a, r, s2, terminado)
             s = s2
@@ -172,15 +189,16 @@ def entrenar(cfg, hp, semilla):
 
 # --- Pieza 6: evaluar ----------------------------------------------------------------------
 
-def evaluar(cfg, red, acciones, escalador, info, bloques=None):
+def evaluar(cfg, red, acciones, escalador, hp, bloques=None):
     """Examen: juega los bloques de test (o los indicados) con ε = 0 y apunta la factura real."""
     rng = np.random.default_rng(0)
     filas = []
     for bloque in bloques if bloques is not None else cfg["bloques_test"]:
-        entorno = crear_entorno(cfg, bloque, info=info)          # recompensa "coste": la factura real
+        entorno = crear_entorno(cfg, bloque, info=hp["info"])    # recompensa "coste": la factura real
 
         def politica(estado):
-            return acciones[elegir_accion(red, escalador(estado), 0.0, rng)]
+            a = elegir_accion(red, escalador(estado), 0.0, rng)
+            return valor_accion(a, acciones, estado, entorno.nombres, hp)
 
         resultado = ejecutar_politica(entorno, politica)
         filas.append({"bloque": bloque, "coste": resultado["coste"]})
@@ -195,4 +213,4 @@ if __name__ == "__main__":
     hp = cargar_config("configs/dqn.yaml")
     hp["episodios"] = 40
     red, acciones, escalador, ahorros = entrenar(cfg, hp, semilla=0)
-    evaluar(cfg, red, acciones, escalador, hp["info"])
+    evaluar(cfg, red, acciones, escalador, hp)

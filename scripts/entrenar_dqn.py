@@ -4,6 +4,7 @@ Uso:
     python scripts/entrenar_dqn.py configs/base.yaml configs/dqn.yaml --procesos 4
     python scripts/entrenar_dqn.py configs/base.yaml configs/dqn.yaml --procesos 4 --cambiar doble=true
     python scripts/entrenar_dqn.py configs/base.yaml configs/dqn.yaml --procesos 4 --cambiar tasa_aprendizaje=0.0003
+    python scripts/entrenar_dqn.py configs/base.yaml configs/dqn.yaml --procesos 5 --cambiar accion_autoconsumo=true tasa_aprendizaje=0.0003
 
 --cambiar  cambia un hiperparámetro del YAML sin tocar el archivo (sirve para los barridos)
 --procesos cuántos entrenamientos a la vez (uno por núcleo del procesador)
@@ -36,8 +37,8 @@ def una_semilla(argumentos):
     torch.set_num_threads(1)                  # cada proceso usa un núcleo
     t0 = time.time()
     red, acciones, escalador, ahorros = entrenar(cfg, hp, semilla)
-    test = evaluar(cfg, red, acciones, escalador, hp["info"])
-    seleccion = evaluar(cfg, red, acciones, escalador, hp["info"], bloques=cfg["bloques_entrenamiento"])
+    test = evaluar(cfg, red, acciones, escalador, hp)
+    seleccion = evaluar(cfg, red, acciones, escalador, hp, bloques=cfg["bloques_entrenamiento"])
     torch.save({"red": red.state_dict(), "media": escalador.media, "desviacion": escalador.desviacion,
                 "acciones": acciones, "hp": hp}, os.path.join("models", "dqn", f"{nombre}_s{semilla}.pt"))
     for fila in test + seleccion:
@@ -50,7 +51,7 @@ def una_semilla(argumentos):
 
 def tabla_resultados(filas, cfg, nombre, hp, sin_bateria, techo=None):
     tabla = pd.DataFrame(filas)
-    tabla["metodo"] = "double_dqn" if hp["doble"] else "dqn"
+    tabla["metodo"] = ("double_dqn" if hp["doble"] else "dqn") + ("_hibrido" if hp["accion_autoconsumo"] else "")
     tabla["configuracion"] = nombre
     tabla["coste_sin_bateria"] = tabla["bloque"].map(sin_bateria)
     tabla["ahorro"] = 1 - tabla["coste"] / tabla["coste_sin_bateria"]
@@ -78,7 +79,8 @@ def main():
             raise ValueError(f"'{clave}' no está en {args.config_dqn}")
         hp[clave] = yaml.safe_load(valor)
     semillas = args.semillas if args.semillas is not None else cfg["semillas"]
-    nombre = "_".join(["double_dqn" if hp["doble"] else "dqn"] + [c for c in args.cambiar if not c.startswith("doble=")])
+    base = ("double_dqn" if hp["doble"] else "dqn") + ("_hibrido" if hp["accion_autoconsumo"] else "")
+    nombre = "_".join([base] + [c for c in args.cambiar if not c.startswith(("doble=", "accion_autoconsumo="))])
 
     os.makedirs(os.path.join("results", "dqn"), exist_ok=True)
     os.makedirs(os.path.join("models", "dqn"), exist_ok=True)

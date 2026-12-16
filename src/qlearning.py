@@ -1,28 +1,43 @@
+"""Q-learning tabular para gestionar la batería (programado sin librerías de RL).
 
+El estado se discretiza en cajitas, la acción en N valores entre -1 y 1 (más, si se pide, la
+acción "hacer autoconsumo"), y la tabla Q se aprende con ε-greedy y la regla de Q-learning.
+"""
 import numpy as np
+
+from src.baselines import autoconsumo
 from src.entorno import cargar_config, crear_entorno
 from src.evaluar import ejecutar_politica
 
-FORMAS = {"pequeña": (24, 5, 4), "mediana": (24, 5, 4, 3, 4), "grande": (24, 5, 4, 3, 4, 4)}
+
+FORMAS = {"sin_futuro": (24, 5, 4, 3), "pequeña": (24, 5, 4), "mediana": (24, 5, 4, 3, 4),
+          "grande": (24, 5, 4, 3, 4, 4)}
+
+# Cuartiles del precio en los bloques de entrenamiento (para la tabla sin futuro)
+CUARTILES_PRECIO = [0.13, 0.168, 0.2078]
+
+
+def tabla_de(hp):
+    """Tabla que corresponde a la configuración: sin futuro -> "sin_futuro"; con futuro -> la del YAML."""
+    return "sin_futuro" if hp.get("info") == "sin_futuro" else hp["tabla"]
+
 
 def discretizar(estado, nombres, tabla="mediana"):
-    """Convierte el estado en cajitas. Cuántas, depende de la tabla: pequeña (3), mediana (5) o grande (6)."""
+    """Convierte el estado en cajitas. Cuántas, depende de la tabla: sin_futuro (4), pequeña (3), mediana (5) o grande (6)."""
     hora = int(estado[nombres.index("hour")]) % 24
     soc = estado[nombres.index("electrical_storage_soc")]
     casilla_soc = min(int(soc * 5), 4)
+    neto = estado[nombres.index("non_shiftable_load")] - estado[nombres.index("solar_generation")]
+    casilla_neto = 0 if neto < 0 else (1 if neto < 1 else 2)     # sobra sol / gasta poco / gasta mucho
+    if tabla == "sin_futuro":
+        # Sin futuro: el precio actual en 4 cajitas (cuartiles del entrenamiento)
+        casilla_precio_actual = int(np.searchsorted(CUARTILES_PRECIO, estado[nombres.index("electricity_pricing")]))
+        return (hora, casilla_soc, casilla_precio_actual, casilla_neto)
+
     percentil = estado[nombres.index("percentil_24h")]
     casilla_precio = min(int(percentil * 4), 3)
     if tabla == "pequeña":
         return (hora, casilla_soc, casilla_precio)
-
-    # Neto: lo que gasta la casa menos lo que dan las placas -> 3 cajitas
-    neto = estado[nombres.index("non_shiftable_load")] - estado[nombres.index("solar_generation")]
-    if neto < 0:
-        casilla_neto = 0          # sobra sol
-    elif neto < 1:
-        casilla_neto = 1      # gasta poco
-    else:
-        casilla_neto = 2        # gasta mucho
 
     # Horas hasta la hora más cara (0 a 1) -> 4 cajitas
     cara = estado[nombres.index("horas_a_mas_cara")]
@@ -41,6 +56,18 @@ def crear_acciones(n):
     if n % 2 == 0:
         raise ValueError(f"n tiene que ser impar (para que exista el 0), y has puesto {n}")
     return np.linspace(-1, 1, n)
+
+def n_columnas(hp):
+    """Columnas de la tabla: las N acciones fijas, más una si se añade la de autoconsumo."""
+    return hp["n_acciones"] + (1 if hp.get("accion_autoconsumo", False) else 0)
+
+
+def valor_accion(a, acciones, estado, nombres, hp):
+    """Convierte la posición elegida en la acción para CityLearn (la última puede ser el autoconsumo)."""
+    if a < len(acciones):
+        return acciones[a]
+    return autoconsumo(estado, nombres, hp["umbral_autoconsumo"])
+
 
 def crear_tabla_q(n_acciones, tabla="mediana"):
     """Tabla Q llena de ceros: una casilla por situación y por acción."""
@@ -70,9 +97,10 @@ def entrenar(cfg, hp, semilla):
     Devuelve la tabla Q, las acciones y el ahorro ($) de cada episodio (curva de aprendizaje)."""
     rng = np.random.default_rng(semilla)
     acciones = crear_acciones(hp["n_acciones"])
-    Q = crear_tabla_q(hp["n_acciones"], hp["tabla"])
+    tabla = tabla_de(hp)
+    Q = crear_tabla_q(n_columnas(hp), tabla)
     bloques = cfg["bloques_entrenamiento"]
-    entornos = {b: crear_entorno(cfg, b, recompensa=hp["recompensa"]) for b in bloques}
+    entornos = {b: crear_entorno(cfg, b, info=hp.get("info"), recompensa=hp["recompensa"]) for b in bloques}
     ahorros = []
 
     for episodio in range(hp["episodios"]):
@@ -83,14 +111,14 @@ def entrenar(cfg, hp, semilla):
         bloque = bloques[episodio % len(bloques)]      # vamos rotando los 8 meses
         entorno = entornos[bloque]
         estado, _ = entorno.reset()
-        s = discretizar(estado, entorno.nombres, hp["tabla"])
+        s = discretizar(estado, entorno.nombres, tabla)
         terminado = False
         ahorro = 0.0
 
         while not terminado:
             a = elegir_accion(Q, s, epsilon, rng)
-            estado, r, terminado, truncado, _ = entorno.step(acciones[a])
-            s2 = discretizar(estado, entorno.nombres, hp["tabla"])
+            estado, r, terminado, truncado, _ = entorno.step(valor_accion(a, acciones, estado, entorno.nombres, hp))
+            s2 = discretizar(estado, entorno.nombres, tabla)
             actualizar(Q, s, a, r, s2, terminado, hp["alfa"], hp["gamma"])
             s = s2
             ahorro += r
@@ -102,18 +130,19 @@ def entrenar(cfg, hp, semilla):
 
     return Q, acciones, ahorros
 
-def evaluar(cfg, Q, acciones, tabla):
-    """Examen: juega los bloques de test con epsilon = 0 (sin explorar) y apunta la factura.
+def evaluar(cfg, Q, acciones, tabla, hp=None, bloques=None):
+    """Examen: juega los bloques de test (o los indicados) con epsilon = 0 y apunta la factura.
     Devuelve una lista con un diccionario por bloque."""
+    hp = hp or {"n_acciones": len(acciones)}
     rng = np.random.default_rng(0)            # con epsilon = 0 no se usa, pero elegir_accion lo pide
     filas = []
-    for bloque in cfg["bloques_test"]:
-        entorno = crear_entorno(cfg, bloque)  # recompensa "coste": aquí medimos la factura real
+    for bloque in bloques if bloques is not None else cfg["bloques_test"]:
+        entorno = crear_entorno(cfg, bloque, info=hp.get("info"))  # recompensa "coste": la factura real
 
         def politica(estado):
             s = discretizar(estado, entorno.nombres, tabla)
             a = elegir_accion(Q, s, 0, rng)
-            return acciones[a]
+            return valor_accion(a, acciones, estado, entorno.nombres, hp)
 
         resultado = ejecutar_politica(entorno, politica)
         filas.append({"bloque": bloque, "coste": resultado["coste"]})

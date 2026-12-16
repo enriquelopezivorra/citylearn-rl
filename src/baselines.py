@@ -50,6 +50,18 @@ def regla_percentil_24h(estado, nombres, rng):
     return 0.0
 
 
+def autoconsumo(estado, nombres, umbral_precio):
+    """Regla de autoconsumo: guarda justo el sol que sobra y, si el precio supera el umbral,
+    descarga justo lo que gasta la casa. Solo usa información del presente.
+    Devuelve la acción en [-1, 1] (1 = 5 kWh en una hora)."""
+    neto = estado[nombres.index("non_shiftable_load")] - estado[nombres.index("solar_generation")]
+    if neto < 0:
+        return min(-neto / 5.0, 1.0)
+    if estado[nombres.index("electricity_pricing")] > umbral_precio:
+        return -min(neto / 5.0, 1.0)
+    return 0.0
+
+
 # Políticas que solo usan la hora y el precio actuales (funcionan con cualquier nivel de info)
 BASELINES_SIN_FUTURO = {
     "sin_bateria": sin_bateria,

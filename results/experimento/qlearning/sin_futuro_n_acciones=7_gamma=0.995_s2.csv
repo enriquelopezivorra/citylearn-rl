@@ -1,0 +1,13 @@
+conjunto,bloque,coste,ahorro,pct_techo,algoritmo,configuracion,semilla,info,segundos,hp_tabla,hp_n_acciones,hp_alfa,hp_gamma,hp_eps_inicio,hp_eps_fin,hp_fraccion_exploracion,hp_episodios,hp_recompensa,hp_accion_autoconsumo,hp_info,hp_umbral_autoconsumo
+test,2,49.05798165746077,0.23141444367694997,0.5815793105910446,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+test,5,131.05762741580872,0.07802318734335634,0.476036872548138,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+test,8,42.76878393326612,0.4095297570028473,0.7354253360662393,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+test,11,75.96621046187967,0.1592637173998115,0.6010965843673943,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,0,75.65979427842561,0.16836691965539852,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,1,55.959046989348906,0.2589281382945262,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,3,43.334311905374534,0.19198663795495308,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,4,78.27561005851179,0.1112461008196527,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,6,94.43622569738659,0.14478973389086924,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,7,92.87726852443338,0.27655991299130545,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,9,39.98101868459704,0.37322556631220927,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12
+entrenamiento,10,78.96624370099914,0.23033870448549065,,qlearning,sin_futuro_n_acciones=7_gamma=0.995,2,sin_futuro,1797.9425780773163,mediana,7,0.1,0.995,1.0,0.05,0.8,1200,ahorro,True,sin_futuro,0.12

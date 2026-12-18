@@ -1,0 +1,57 @@
+% Esquema del sistema: vivienda, placa solar, batería, consumo y red
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=2mm]},
+  caja/.style={draw, rounded corners=2pt, thick, align=center, minimum height=10mm, minimum width=22mm, inner sep=2pt},
+  flujo/.style={->, very thick},
+  etq/.style={align=center, font=\tiny, inner sep=1.5pt}
+]
+\definecolor{csol}{RGB}{220,150,0}
+\definecolor{cbat}{RGB}{30,110,190}
+\definecolor{cred}{RGB}{110,110,110}
+\definecolor{ccons}{RGB}{30,140,80}
+\definecolor{cmal}{RGB}{200,40,40}
+
+% Vivienda
+\draw[thick, fill=gray!5] (0,0) rectangle (6.6,2.6);
+\draw[thick, fill=gray!5] (-0.3,2.6) -- (3.3,4.0) -- (6.9,2.6) -- cycle;
+\node[font=\tiny, gray, anchor=south west] at (0.08,0.05) {vivienda};
+
+% Sol y placa
+\node[caja, draw=csol, fill=csol!15, minimum width=20mm, minimum height=7mm] (pv) at (3.3,3.1) {Placa solar 4\,kW};
+\draw[csol, thick] (0.5,3.55) circle (0.16);
+\foreach \a in {0,45,...,315} \draw[csol] ($(0.5,3.55)+(\a:0.23)$) -- ($(0.5,3.55)+(\a:0.33)$);
+
+% Batería y consumo
+\node[caja, draw=cbat, fill=cbat!12] (bat) at (1.35,1.15) {\textbf{Batería}\\6,4\,kWh · 5\,kW\\(se controla)};
+\node[caja, draw=ccons, fill=ccons!12] (cons) at (5.25,1.15) {\textbf{Consumo}\\electrodomésticos\\(no se controla)};
+
+% Red
+\node[caja, draw=cred, fill=cred!12, minimum width=16mm, minimum height=16mm] (grid) at (10.0,1.15) {\textbf{Red}\\\textbf{eléctrica}\\precio $p_t$};
+
+% Flujos solares
+\draw[flujo, csol] ([xshift=-5mm]pv.south) |- (1.35,2.25) -- (bat.north);
+\node[etq, csol, anchor=east] at (1.30,2.05) {excedente};
+\draw[flujo, csol] ([xshift=5mm]pv.south) |- (5.25,2.25) -- (cons.north);
+\node[etq, csol, anchor=west] at (5.30,2.05) {uso directo};
+
+% Batería -> consumo
+\draw[flujo, cbat] (bat.east) -- (cons.west)
+  node[etq, cbat, midway, above] {descarga}
+  node[etq, cbat, midway, below] {si precio alto};
+
+% Red <-> casa
+\draw[flujo, cred] ([yshift=3mm]grid.west) -- ([yshift=3mm]cons.east)
+  node[etq, black, midway, above] {compra: paga $p_t$};
+\draw[flujo, cmal, dashed] ([yshift=-3mm]cons.east) -- ([yshift=-3mm]grid.west)
+  node[etq, cmal, midway, below] {venta del excedente}
+  node[etq, cmal, midway, below, yshift=-2.4mm] {\textbf{no se retribuye (0\,\$)}};
+\node[cmal, font=\normalsize\bfseries] at ($([yshift=-3mm]cons.east)!0.5!([yshift=-3mm]grid.west)$) {$\times$};
+
+% Red -> batería (comprar barato para almacenar)
+\draw[flujo, cred, dashed] (grid.south) |- (1.35,-0.45) -- (bat.south);
+\node[etq, black, anchor=north] at (5.7,-0.48) {compra para almacenar cuando la energía es barata (estrategia aprendida por el DQN)};
+
+% Autoconsumo
+\node[draw=csol, rounded corners, dashed, fill=white, align=left, font=\tiny, anchor=north west, text width=24mm] at (7.3,3.95)
+  {\textbf{\textcolor{csol}{Autoconsumo:}}\\cargar el excedente y\\descargar el consumo};
+\end{tikzpicture}

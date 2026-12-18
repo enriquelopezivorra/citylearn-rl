@@ -1,0 +1,13 @@
+decisor,informacion,ahorro,desviacion,pct_techo,semillas
+Techo (optimizador),todo el bloque,34.59,,100.0,1
+Optimizador,con futuro (24 h),34.54,,99.88,1
+DQN,con futuro (24 h),30.19,0.12,84.37,3
+DQN,sin futuro,29.35,0.14,81.72,3
+Double DQN,con futuro (24 h),29.3,0.26,81.78,3
+Regla de autoconsumo,sin futuro,28.69,,79.05,1
+Double DQN,sin futuro,28.66,0.19,79.5,3
+Q-learning,sin futuro,25.15,0.55,67.82,3
+Q-learning,con futuro (24 h),18.71,0.36,49.21,3
+Optimizador,sin futuro (1 h),0.0,,0.0,1
+Sin batería,—,0.0,,0.0,1
+Aleatoria,—,-59.74,1.7,,5

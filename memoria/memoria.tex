@@ -1,0 +1,537 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}\renewcommand{\refname}{Referencias}
+\renewcommand{\appendixname}{Anexo}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array,multirow}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{tikz}\usetikzlibrary{arrows.meta,calc}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{gris}{RGB}{90,90,90}
+\titleformat{\section}{\Large\bfseries}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection.}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.3em}
+\setlist{itemsep=0.15em,topsep=0.3em,parsep=0pt,leftmargin=1.5em}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.2}
+\captionsetup{font=small,labelfont=bf,skip=5pt}
+\setlength{\textfloatsep}{14pt}
+\setlength{\floatsep}{12pt}
+\renewcommand{\topfraction}{0.85}\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.8}
+
+\newcommand{\idea}[1]{\par\smallskip\noindent\fcolorbox{gray!50}{gray!8}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small #1}}\par\smallskip}
+
+\begin{document}
+
+%======================== PORTADA ========================
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\large Introducción a la Inteligencia Artificial\\[0.2em]
+Grado en Ciencia de Datos e Inteligencia Artificial · Universidad Miguel Hernández}\\[0.3em]
+{\normalsize Curso 2026/27}
+
+\vspace{3cm}
+{\Huge\bfseries ¿Mejora el conocimiento del futuro\\[0.3em] la gestión de la batería\\[0.3em] de un edificio?}
+
+\vspace{1cm}
+{\Large Aprendizaje por refuerzo en CityLearn}
+
+\vspace{2.5cm}
+{\large Enrique López Ivorra}\\[0.6em]
+18 de diciembre de 2026\\[0.6em]
+\href{https://github.com/enriquelopezivorra/citylearn-rl}{\texttt{github.com/enriquelopezivorra/citylearn-rl}}
+
+\vfill
+\begin{minipage}{0.86\linewidth}
+\small
+\textbf{Resumen.} Se estudia si conocer el precio y la meteorología de las 24\,h siguientes mejora la
+gestión horaria de la batería de una vivienda con placa solar. Se comparan una regla fija, un
+optimizador lineal y tres agentes de aprendizaje por refuerzo programados desde cero (Q-learning, DQN y
+Double DQN), todos ajustados con el mismo protocolo de barridos. El futuro aporta todo el ahorro al
+optimizador, una mejora pequeña pero significativa a la red neuronal (30,2\,\% de ahorro, el 84\,\% del
+máximo) y perjudica a la tabla. El factor decisivo no es la información ni el algoritmo, sino incorporar
+el conocimiento del problema como una acción adicional de autoconsumo.
+\end{minipage}
+\vspace{1cm}
+\end{titlepage}
+\setcounter{page}{1}
+
+%======================== 1. INTRODUCCIÓN ========================
+\section{Introducción}
+
+Una vivienda con placa solar y batería puede reducir su factura si almacena energía cuando es gratuita o
+barata y la consume cuando el precio es elevado. Decidir cada hora cuánto cargar o descargar es un
+\textbf{problema de decisión secuencial}: lo que se hace ahora condiciona la carga disponible en las horas
+siguientes. Además, el mercado diario publica por adelantado los precios de las 24\,h siguientes, de modo
+que el gestor dispone de información parcial sobre el futuro.
+
+El trabajo se organiza en torno a una pregunta y dos hipótesis:
+
+\begin{itemize}
+  \item \textbf{Pregunta.} ¿Mejora el conocimiento del futuro (precio y meteorología de las 24\,h
+        siguientes) la gestión de la batería, y depende esa mejora del tipo de decisor?
+  \item \textbf{H1.} Disponer de información sobre el futuro aumenta el ahorro.
+  \item \textbf{H2.} El aprovechamiento de esa información depende del decisor: un optimizador con datos
+        exactos la aprovecha por completo, mientras que un agente que aprende solo lo hace si es capaz de
+        representarla.
+\end{itemize}
+
+Para responderla se comparan cinco decisores, cada uno sin y con información del futuro, siguiendo el
+mismo protocolo de selección de hiperparámetros.
+
+%======================== 2. ENTORNO ========================
+\section{Entorno y formulación como MDP}
+
+Antes de comparar decisores es necesario definir el problema que resuelven: qué se puede controlar,
+qué información se observa y cómo se mide el éxito. Esta sección describe el sistema físico y lo formula
+como un proceso de decisión de Markov (MDP), el marco común a todos los decisores.
+
+Se emplea el simulador CityLearn 3.5.0 \cite{citylearn} con el edificio \texttt{Building\_2} del conjunto
+de datos \texttt{citylearn\_challenge\_2022\_phase\_all\_plus\_evs}, con datos horarios de un año en
+California. La figura~\ref{fig:esquema} resume el sistema:
+
+\begin{itemize}
+  \item placa solar de 4\,kW y batería de 6,4\,kWh con potencia máxima de 5\,kW;
+  \item eficiencia de la batería entre el 78 y el 90\,\%, con carga más lenta por encima del 80\,\%;
+  \item solo se controla la batería: el consumo de la vivienda y la producción solar son datos externos;
+  \item la energía vertida a la red \textbf{no se retribuye}, por lo que el excedente que no se almacena se pierde.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.8\linewidth}{!}{\input{esquema.tex}}
+\caption{Flujos de energía de la vivienda. El agente solo decide cuánto cargar o descargar la batería cada hora.}
+\label{fig:esquema}
+\end{figure}
+
+Cada hora, el decisor observa el estado de la vivienda, elige cuánto cargar o descargar la batería y el
+simulador devuelve el coste de esa hora y el nuevo estado. La tabla~\ref{tab:mdp} detalla cada elemento.
+La diferencia entre las dos versiones del estado, sin y con futuro, es precisamente lo que se estudia.
+
+\begin{table}[H]\centering\small
+\caption{Formulación del problema como MDP.}\label{tab:mdp}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{2.6cm}Y@{}}
+\toprule
+Elemento & \textbf{Definición} \\
+\midrule
+Estado & \textit{Sin futuro} (13 variables de la hora actual): mes, tipo de día, hora, temperatura,
+  humedad, radiación difusa y directa, intensidad de CO$_2$, consumo, producción solar, estado de carga,
+  consumo neto de la red en la hora anterior y precio.\newline
+  \textit{Con futuro} (33 variables): las anteriores, más precio y meteorología exactos a +6, +12 y
+  +24\,h, y 5 indicadores de los precios de las 24\,h siguientes (precio relativo, percentil, horas hasta el
+  mínimo y hasta el máximo, y rango). \\
+Acción & Fracción de la potencia nominal, $a_t\in[-1,1]$: $1$ = cargar 5\,kWh; $0$ = no actuar;
+  $-1$ = descargar 5\,kWh. \\
+Recompensa & \textit{Evaluación}: coste real, $r_t=-p_t\,g_t$ ($p_t$: precio; $g_t$: energía comprada).\newline
+  \textit{Entrenamiento}: ahorro respecto a no tener batería, $r_t + p_t\max(0,n_t)$ ($n_t$: consumo neto). \\
+Episodio y $\gamma$ & Transición determinista, dada por el simulador. Episodio: un bloque de 720\,h (unos 30 días). El episodio se trunca al final del bloque, y
+  esa última hora se trata como terminal. El descuento $\gamma$ se elige en los barridos (0,97 o 0,99). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Las dos recompensas tienen el mismo óptimo, porque el coste sin batería no depende de las acciones. Se
+evalúa con la factura, que es lo que se quiere minimizar, y se entrena con el ahorro, que elimina el ruido
+del consumo; entrenado con el coste, el Q-learning de un estudio previo pagaba más que sin batería.
+
+%======================== 3. MÉTODOS ========================
+\section{Decisores}
+
+Se comparan dos grupos de decisores: los que no aprenden, que fijan la escala de los resultados (desde no
+usar la batería hasta el máximo ahorro posible), y tres agentes que descubren por experiencia cuándo
+cargar y descargar.
+
+\subsection{Referencias, regla y optimizador}
+
+Los decisores que no aprenden son cuatro:
+
+\begin{itemize}
+  \item \textbf{Sin batería} (acción siempre nula): define el 0\,\% de ahorro.
+  \item \textbf{Aleatoria}: acciones uniformes en $[-1,1]$.
+  \item \textbf{Regla de autoconsumo}: almacena exactamente el excedente solar y, si el precio supera un
+        umbral, descarga exactamente el consumo de la vivienda. Solo usa información del presente.
+  \item \textbf{Optimizador}: programa lineal (SciPy, HiGHS) que, conociendo con exactitud precio, consumo
+        y producción de las $H$ horas siguientes, minimiza la factura:
+\end{itemize}
+\begin{equation*}
+\min_{c,d,g,E}\ \sum_{t=1}^{H} p_t\,g_t \quad\text{s.a.}\quad
+\begin{aligned}[t]
+&g_t \ge n_t + c_t - d_t,\quad g_t\ge 0,\quad E_t = E_{t-1}+\eta\, c_t-d_t/\eta,\\
+&0\le E_t\le C,\quad 0\le c_t,\,d_t\le P\,\big(a_k+b_k\,E_{t-1}/C\big),\ k=1,2,
+\end{aligned}
+\end{equation*}
+donde $c_t$ y $d_t$ son la carga y la descarga, $E_t$ la energía almacenada, $C=6{,}4$\,kWh, $P=5$\,kW,
+$\eta=\sqrt{0{,}83}$ (calibrada con los bloques de entrenamiento) y las rectas $(a_k,b_k)$ modelan la
+reducción de potencia a carga alta. El optimizador replanifica cada hora y aplica solo la primera
+decisión. Se usan tres horizontes: $H=1$\,h (\textbf{sin futuro}), $H=24$\,h (\textbf{con futuro}) y el
+bloque completo, que da el \textbf{techo}: el máximo ahorro alcanzable.
+
+\subsection{Espacio de acciones de los agentes}
+
+Antes de describir los agentes conviene precisar entre qué opciones eligen, ya que esta decisión de diseño
+resultó ser la más influyente del trabajo. Los agentes no eligen un número continuo, sino una opción de un conjunto finito de $N+1$ acciones
+(tabla~\ref{tab:acciones}): $N$ potencias fijas equiespaciadas en $[-1,1]$ y una \textbf{acción de
+autoconsumo}, cuyo valor se calcula cada hora a partir del estado:
+\begin{enumerate}
+  \item si sobra energía solar, carga exactamente el excedente;
+  \item si el precio supera 0,12\,\$/kWh y la vivienda consume, descarga exactamente ese consumo;
+  \item en otro caso, no actúa.
+\end{enumerate}
+
+La tabla~\ref{tab:acciones} muestra el conjunto completo para $N=5$ con un ejemplo concreto.
+
+\begin{table}[H]\centering\small
+\caption{Acciones disponibles con $N=5$ y valor que se envía al simulador. Ejemplo: con 1,3\,kWh de excedente solar.}\label{tab:acciones}
+\begin{tabular}{@{}cccccc>{\columncolor{gray!12}}c@{}}
+\toprule
+\textbf{Acción} & 0 & 1 & 2 & 3 & 4 & 5: autoconsumo \\
+\midrule
+\textbf{Valor $a_t$} & $-1$ & $-0{,}5$ & $0$ & $0{,}5$ & $1$ & $1{,}3/5 = 0{,}26$ \\
+\textbf{Efecto} & \multicolumn{2}{c}{descargar} & nada & \multicolumn{2}{c}{cargar (2,5 o 5\,kWh)} & guarda justo el excedente \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Esta acción adicional es necesaria porque, con potencias fijas, el agente no puede almacenar exactamente
+el excedente: o se queda corto y lo pierde, o carga de más y compra a la red. En un estudio previo sin
+ella, los agentes ahorraban entre el 12,9 y el 18,9\,\%, por debajo del 28,7\,\% de la regla. Con ella,
+el agente ya no tiene que aprender \emph{cuánto} cargar, sino \emph{cuándo} conviene cada opción.
+
+\subsection{Agentes de aprendizaje por refuerzo}
+
+Los tres agentes comparten la misma idea y difieren en cómo la implementan. Todos estiman el valor $Q(s,a)$ de cada acción en cada estado, es decir, el ahorro futuro
+esperado si se elige $a$ en $s$ y después se actúa bien, y eligen la acción de mayor valor. Se han
+programado sin bibliotecas de aprendizaje por refuerzo. Se diferencian en cómo representan y actualizan $Q$
+(tabla~\ref{tab:agentes}):
+
+\begin{itemize}
+  \item \textbf{Q-learning} \cite{watkins} guarda $Q$ en una tabla, con una fila por estado discretizado y
+        una columna por acción. Tras cada paso corrige la casilla visitada:
+        \[Q(s,a)\leftarrow Q(s,a)+\alpha\,\big[\,r+\gamma\max_{a'}Q(s',a')-Q(s,a)\,\big].\]
+  \item \textbf{DQN} \cite{dqn} aproxima $Q$ con una red neuronal que recibe las variables continuas y
+        devuelve un valor por acción, por lo que generaliza entre estados parecidos. Para estabilizar el
+        aprendizaje usa una memoria de transiciones pasadas y una red objetivo, copia periódica de la red
+        principal, que calcula el objetivo $y = r+\gamma\max_{a'}Q_{\text{obj}}(s',a')$.
+  \item \textbf{Double DQN} \cite{ddqn} (método no visto en clase) es igual que el DQN, pero separa la
+        elección y la evaluación de la acción siguiente para reducir la sobreestimación de $Q$:
+        $y = r+\gamma\,Q_{\text{obj}}\big(s',\arg\max_{a'}Q(s',a')\big)$.
+\end{itemize}
+
+\begin{table}[!tb]\centering\small
+\caption{Resumen de los tres agentes.}\label{tab:agentes}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{2.4cm}YYY@{}}
+\toprule
+& \textbf{Q-learning} & \textbf{DQN} & \textbf{Double DQN} \\
+\midrule
+Representa $Q$ con & Tabla & Red neuronal $13$ (o $33$) $\to 64\to 64\to N{+}1$ & Igual que DQN \\
+Estado sin futuro & Hora (24) · carga en tramos del 20\,\% (5) · cuartil del precio actual (4) · consumo neto: sobra sol, $<1$ o $\ge1$\,kWh (3) = 1\,440 estados & 13 variables estandarizadas & Igual que DQN \\
+Estado con futuro & Se cambia el cuartil por el percentil del precio en 24\,h (4) y se añaden las horas hasta el máximo (4) = 5\,760 estados & 33 variables estandarizadas & Igual que DQN \\
+Acciones & $N{+}1$ columnas & $N{+}1$ salidas & $N{+}1$ salidas \\
+Entrenamiento & $\alpha=0{,}1$; 1\,200 episodios & Adam, Huber, memoria de 50\,000, lotes de 64, red objetivo cada 1\,000 pasos; 400 episodios & Igual que DQN \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los tres exploran con $\varepsilon$-greedy: con probabilidad $\varepsilon$ eligen una acción al azar, y
+$\varepsilon$ baja linealmente de 1 a 0,05 durante el 80\,\% de los episodios. Las variables del
+Q-learning se seleccionaron con un análisis de información mutua sobre las decisiones del techo
+(anexo~\ref{an:variables}).
+
+%======================== 4. DISEÑO EXPERIMENTAL ========================
+\section{Diseño experimental}
+
+Para que la comparación sea justa, todos los decisores se ajustan y se evalúan del mismo modo: los
+hiperparámetros se eligen con unos datos y el resultado final se mide con otros que no se han visto antes.
+
+\textbf{Datos.} El año, a partir del 1 de agosto, se divide en 12 bloques de 720\,h:
+\begin{itemize}
+  \item \textbf{entrenamiento}: bloques 0, 1, 3, 4, 6, 7, 9 y 10, para aprender y elegir hiperparámetros;
+  \item \textbf{test}: bloques 2, 5, 8 y 11 (uno por estación), reservados para el resultado final.
+\end{itemize}
+
+\textbf{Protocolo.} Se aplica a todos los decisores, también a la regla, en tres pasos:
+\begin{enumerate}
+  \item barrido sin futuro de dos hiperparámetros, uno cada vez, con el otro en su valor por defecto
+        (anexo~\ref{an:barridos});
+  \item selección, entre todas las configuraciones probadas, de la de mayor ahorro medio en
+        entrenamiento, evaluada sin exploración ($\varepsilon=0$);
+  \item entrenamiento de la configuración elegida también con futuro y evaluación de ambas en test.
+\end{enumerate}
+
+Se barren los dos hiperparámetros más influyentes de cada método: número de acciones y descuento en la
+tabla, y tasa de aprendizaje y descuento en las redes (valores en la tabla~\ref{tab:barridos} del anexo).
+
+\textbf{Parámetros fijos.} El umbral de la acción de autoconsumo es el elegido para la regla, las redes
+usan 7 acciones fijas y el número de episodios es aquel en que las curvas se estabilizaban en pruebas
+previas. Cada configuración se entrena con 3 semillas: 90 entrenamientos, unas 11\,h en total.
+
+\textbf{Métricas.} Se usan dos:
+\begin{itemize}
+  \item \textbf{Ahorro} $=1-\text{factura}/\text{factura sin batería}$, media de los 4 bloques de test.
+  \item \textbf{Porcentaje del techo}: fracción del ahorro máximo alcanzable que se consigue en cada
+        bloque, promediada en los 4 bloques (no es el cociente de los ahorros medios).
+\end{itemize}
+Se indica la media $\pm$ desviación entre semillas; una diferencia se considera significativa si supera
+esa variación. Todo se reproduce con \texttt{scripts/experimento.py} y los YAML de \texttt{configs/}.
+
+%======================== 5. RESULTADOS ========================
+\section{Resultados}
+
+Se presentan la respuesta a la pregunta principal, la selección de hiperparámetros y la estrategia aprendida.
+
+\subsection{Efecto del conocimiento del futuro}
+
+La tabla~\ref{tab:final} recoge el ahorro en test de cada decisor sin y con futuro; la última columna
+indica cuánto cambia al añadir la información de las 24\,h siguientes. La figura~\ref{fig:futuro}
+muestra los mismos datos de forma visual: para cada decisor, la barra clara es la versión sin futuro y la
+oscura, la versión con futuro. De ambas se extraen tres observaciones:
+\begin{itemize}
+  \item el \textbf{DQN con futuro} es el mejor agente: 30,2\,\% de ahorro (84\,\% del techo), por encima
+        de la regla de autoconsumo (28,7\,\%);
+  \item el futuro aporta $+34{,}5$ puntos al optimizador, $+0{,}8$ al DQN y $+0{,}6$ al Double DQN, y
+        resta $6{,}4$ al Q-learning;
+  \item las tres diferencias de los agentes superan la variación entre semillas ($\pm0{,}1$ a $\pm0{,}6$).
+\end{itemize}
+
+\begin{table}[!b]\centering\small
+\caption{Resultados en los bloques de test (agentes: media $\pm$ desviación de 3 semillas).}\label{tab:final}
+\input{tabla_final_v2.tex}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.56\linewidth]{figures/f3_futuro.png}
+\caption{Ahorro sin y con futuro de cada decisor en los bloques de test.}
+\label{fig:futuro}
+\end{figure}
+
+\subsection{Selección de hiperparámetros y aprendizaje}
+
+Los resultados anteriores corresponden a la mejor configuración de cada agente. Para comprobar que esa
+elección es razonable, se revisan los barridos y las curvas de aprendizaje, que se detallan en el
+anexo~\ref{an:barridos} (figuras~\ref{fig:barridos} y~\ref{fig:curvas}). Las conclusiones principales son:
+\begin{itemize}
+  \item en el Q-learning, más acciones fijas empeoran el resultado, porque añaden columnas que aprender y
+        la acción de autoconsumo ya cubre la cantidad exacta;
+  \item en las redes, una tasa de aprendizaje de $10^{-3}$ o mayor reduce el ahorro y lo vuelve inestable,
+        y el mejor descuento es $\gamma=0{,}97$ (un horizonte de unas 33\,h, suficiente para el ciclo diario);
+  \item entrenamiento y test evolucionan en paralelo, por lo que la selección no sobreajusta;
+  \item las redes se estabilizan hacia el episodio 330, y sus curvas sin y con futuro coinciden.
+\end{itemize}
+
+\subsection{Política aprendida}
+
+Saber cuánto ahorra un agente no explica por qué ahorra más que la regla. Para entenderlo se analizan las
+decisiones del DQN con futuro en los bloques de test (figuras~\ref{fig:dia} y~\ref{fig:regla}, en el
+anexo). El agente aprende una estrategia que la regla no contempla:
+\begin{itemize}
+  \item aplica la acción de autoconsumo en el 45\,\% de las horas y otra acción con efecto en el 24\,\%,
+        sobre todo entre las 14 y las 19\,h;
+  \item en esas horas \textbf{compra energía para almacenarla}: 1\,099\,kWh en los cuatro meses de test, a
+        0,106\,\$/kWh de media, que usa después cuando el precio medio es de 0,179\,\$/kWh;
+  \item en el día de la figura~\ref{fig:dia}, la regla solo llega al 58\,\% de carga con el excedente
+        solar, mientras que el DQN la llena al 100\,\% a las 16\,h (a 0,007\,\$/kWh) y la descarga entre las
+        21 y las 23\,h, igual que el techo.
+\end{itemize}
+
+El Q-learning (figura~\ref{fig:politica}, en el anexo) aprende el patrón básico: carga a mediodía y descarga por la
+noche. Sobre una factura anual de 1\,082\,\$, el DQN con futuro ahorraría unos 327\,\$ al año (regla:
+311\,\$; techo: 374\,\$).
+
+%======================== 6. DISCUSIÓN ========================
+\section{Discusión}
+
+Se contrastan las dos hipótesis y se extraen las lecciones principales:
+
+\begin{itemize}
+  \item \textbf{H1 se cumple solo en parte.} El futuro es decisivo para el optimizador (de 0 a 34,5\,\%),
+        pero apenas ayuda a los agentes. Por un lado, parte del futuro ya está en el presente: la hora y el
+        mes explican el 59\,\% de la varianza del precio. Por otro, el agente no calcula sobre el futuro,
+        sino que aprende una política aproximada.
+  \item \textbf{H2 se cumple.} El efecto depende de cómo se representa el estado. La red incorpora las 20
+        variables nuevas sin discretizar y generaliza entre estados parecidos, por lo que mejora un poco.
+        La tabla pasa de 1\,440 a 5\,760 estados y, con el mismo presupuesto, no llega a aprenderlos
+        (maldición de la dimensionalidad).
+  \item \textbf{El conocimiento del problema pesa más que el algoritmo.} Sin la acción de autoconsumo, el
+        mejor agente llegaba al 18,9\,\%; con ella, el DQN alcanza el 30,2\,\%. El aprendizaje aporta lo que
+        la regla no sabe: cuándo aplicarla y cuándo comprar energía barata para guardarla. La ventaja
+        económica sobre la regla es, aun así, modesta (5,3\,\$ en los cuatro meses de test).
+  \item \textbf{Double DQN no mejora al DQN}, lo que indica que la sobreestimación no es un problema aquí.
+\end{itemize}
+
+\textbf{Limitaciones.} Estas conclusiones dependen de varias simplificaciones:
+\begin{itemize}
+  \item Un único edificio, con datos de California, y un modelo lineal de la batería en el optimizador.
+  \item No se contempla la venta de excedentes, que cambiaría la estrategia óptima.
+  \item Se suponen conocidos los precios de las 24\,h siguientes y, como es habitual en CityLearn, el
+        consumo y la producción de la hora en curso.
+  \item Con 3 semillas, las diferencias pequeñas deben interpretarse con cautela. Los barridos varían un
+        hiperparámetro cada vez y sin futuro; con futuro podría convenir otra configuración.
+\end{itemize}
+
+%======================== 7. CONCLUSIONES ========================
+\section{Conclusiones}
+
+El trabajo se resume en tres conclusiones:
+
+\begin{enumerate}
+  \item El conocimiento del futuro solo mejora la gestión de la batería si el decisor puede aprovecharlo.
+  \item Al optimizador le da todo el ahorro posible; a la red neuronal, una mejora pequeña pero
+        significativa (hasta el 30,2\,\%, el 84\,\% del techo); a la tabla le perjudica.
+  \item La mayor mejora no procede de la información ni del algoritmo, sino de incorporar el conocimiento
+        del problema en forma de acción.
+\end{enumerate}
+
+\textbf{Trabajo futuro:} incluir la \textbf{venta de excedentes}, que añadiría una decisión más que aprender
+(almacenar o vender lo que sobra según el precio); acciones continuas con SAC \cite{sac}, y más edificios.
+
+\textbf{Uso de IA.} Claude (Anthropic) me ayudó a entender conceptos, revisar el diseño
+experimental y escribir parte del código (entorno, optimizador, DQN y scripts), que he estudiado línea a
+línea; el Q-learning lo implementé a partir de plantillas guiadas. Verifiqué las cifras con los CSV.
+
+%======================== REFERENCIAS ========================
+\begin{thebibliography}{9}\small
+\bibitem{citylearn} J.\,R. Vázquez-Canteli, J. Kämpf, G. Henze, Z. Nagy. \emph{CityLearn v1.0: An OpenAI Gym environment for demand response with deep reinforcement learning}. BuildSys, 2019.
+\bibitem{watkins} C.\,J.\,C.\,H. Watkins, P. Dayan. \emph{Q-learning}. Machine Learning 8, 279--292, 1992.
+\bibitem{dqn} V. Mnih et al. \emph{Human-level control through deep reinforcement learning}. Nature 518, 529--533, 2015.
+\bibitem{ddqn} H. van Hasselt, A. Guez, D. Silver. \emph{Deep reinforcement learning with double Q-learning}. AAAI, 2016.
+\bibitem{sac} T. Haarnoja, A. Zhou, P. Abbeel, S. Levine. \emph{Soft Actor-Critic}. ICML, 2018.
+\end{thebibliography}
+
+%======================== ANEXOS ========================
+\clearpage
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\section{Anexo: análisis complementario}
+
+\subsection{Selección de variables del Q-learning}\label{an:variables}
+
+Se calculó la información mutua y la correlación entre cada variable y la acción del techo en los bloques
+de entrenamiento:
+\begin{itemize}
+  \item \textbf{más informativas}: consumo neto, estado de carga y hora;
+  \item \textbf{no informativas}: temperatura, humedad e intensidad de CO$_2$;
+  \item \textbf{redundantes}: radiación (con la producción solar) y precio relativo (con el percentil).
+\end{itemize}
+Por eso la tabla del Q-learning usa hora, carga, precio y consumo neto (tabla~\ref{tab:agentes}).
+
+\subsection{Barrido del umbral de la regla}
+
+\begin{center}\small
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Umbral (\$/kWh) & 0 & 0,10 & \textbf{0,12} & 0,15 & 0,18 & 0,20 & 0,22 & 0,25 \\
+\midrule
+Ahorro en entrenamiento (\%) & 25,9 & 26,9 & \textbf{27,6} & 27,3 & 23,2 & 19,8 & 14,5 & 6,0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Un umbral bajo descarga en horas baratas y desperdicia la batería; uno alto apenas descarga.
+
+\subsection{Barridos y curvas de aprendizaje}\label{an:barridos}
+
+La tabla~\ref{tab:barridos} recoge los valores probados en cada barrido.
+
+\begin{table}[H]\centering\small
+\caption{Barridos de hiperparámetros (sin futuro). En negrita, la configuración seleccionada.}\label{tab:barridos}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Decisor} & \textbf{Hiperparámetro} & \textbf{Valores probados} & \textbf{Por defecto} \\
+\midrule
+Regla & umbral (\$/kWh) & 0 · 0,10 · \textbf{0,12} · 0,15 · 0,18 · 0,20 · 0,22 · 0,25 & --- \\
+\midrule
+\multirow{2}{*}{Q-learning} & acciones fijas $N$ & 3 · \textbf{5} · 7 · 9 · 11 & 7 \\
+ & descuento $\gamma$ & 0,9 · 0,95 · 0,97 · \textbf{0,99} · 0,995 & 0,99 \\
+\midrule
+\multirow{2}{*}{\shortstack[l]{DQN y\\Double DQN}} & tasa de aprend. & $10^{-4}$ · $\mathbf{3{\cdot}10^{-4}}$ · $10^{-3}$ · $3{\cdot}10^{-3}$ · $10^{-2}$ & $3{\cdot}10^{-4}$ \\
+ & descuento $\gamma$ & 0,9 · 0,95 · \textbf{0,97} · 0,99 · 0,995 & 0,99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Se elige la mejor configuración entre todas las probadas. En el Q-learning, la mejor fue $N=5$ con $\gamma$
+en su valor por defecto (0,99): 24,9\,\% en entrenamiento. En el barrido de $\gamma$, hecho con $N=7$, el
+mejor valor fue 0,9 (23,9\,\%), pero esa configuración queda por debajo de $N=5$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/f2_barridos.png}
+\caption{Barridos sin futuro (3 semillas $\pm$ desviación). Continua: entrenamiento (criterio de
+selección); discontinua: test.}
+\label{fig:barridos}
+\end{figure}
+
+Los barridos (figura~\ref{fig:barridos}) muestran que:
+\begin{itemize}
+  \item en el Q-learning, más acciones fijas empeoran el resultado (24,9\,\% en entrenamiento con $N=5$
+        frente a 16,5\,\% con $N=11$): añaden columnas que aprender, y la acción de autoconsumo ya cubre la
+        cantidad exacta;
+  \item en las redes, una tasa de aprendizaje de $10^{-3}$ o mayor reduce el ahorro y lo vuelve inestable
+        (desviación entre semillas de hasta $\pm7$ puntos en el DQN y $\pm3{,}5$ en el Double DQN);
+  \item el mejor descuento de las redes es $\gamma=0{,}97$, un horizonte de unas 33\,h, suficiente para el
+        ciclo diario, y el ahorro baja a ambos lados;
+  \item entrenamiento y test evolucionan en paralelo, por lo que la selección no sobreajusta.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/f1_curvas.png}
+\caption{Curvas de aprendizaje de la configuración seleccionada, sin y con futuro (media móvil, 3
+semillas). Línea gris: ahorro de la regla de autoconsumo.}
+\label{fig:curvas}
+\end{figure}
+
+Las curvas de aprendizaje (figura~\ref{fig:curvas}) se miden con exploración, por lo que su crecimiento
+casi lineal refleja sobre todo la bajada de $\varepsilon$. Las redes se estabilizan hacia el episodio 330
+y sus curvas sin y con futuro coinciden; la del Q-learning con futuro queda por debajo. La variación entre
+semillas es pequeña porque el entorno es determinista.
+
+
+\subsection{Mapa de política del Q-learning}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/f4_politica.png}
+\caption{Mapa de política del Q-learning seleccionado: acción media (arriba) y uso de la acción de
+autoconsumo (abajo) según la hora y el estado de carga.}
+\label{fig:politica}
+\end{figure}
+
+\subsection{Un día de ejemplo}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/f5_un_dia.png}
+\caption{Un día de abril (test): precio, consumo neto y estado de carga con el techo, la regla y el DQN con futuro.}
+\label{fig:dia}
+\end{figure}
+
+\subsection{Cuándo se aparta el DQN de la regla}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/f6_dqn_frente_regla.png}
+\caption{Horas en que el DQN con futuro se aparta de la regla (izquierda) y energía comprada a la red para
+almacenar (derecha), por hora del día (bloques de test, 3 semillas).}
+\label{fig:regla}
+\end{figure}
+
+El DQN se aparta de la regla sobre todo entre las 14 y las 19\,h, cuando el precio es bajo y la batería
+todavía puede llenarse comprando a la red antes del pico de la noche.
+
+\end{document}

@@ -1,0 +1,15 @@
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{Ahorro en test (\%) · [\% del techo]}} & \\
+\cmidrule(lr){2-3}
+\textbf{Decisor} & \textbf{Sin futuro} & \textbf{Con futuro (24\,h)} & \textbf{Efecto del futuro} \\
+\midrule
+Optimizador lineal     & $0{,}0$ \;[0]              & $34{,}5$ \;[100]            & $+34{,}5$ \\
+Regla de autoconsumo   & $28{,}7$ \;[79]            & ---                          & --- \\
+Q-learning             & $25{,}1 \pm 0{,}6$ \;[68]  & $18{,}7 \pm 0{,}4$ \;[49]   & $-6{,}4$ \\
+DQN                    & $29{,}3 \pm 0{,}1$ \;[82]  & $\mathbf{30{,}2 \pm 0{,}1}$ \;[84] & $+0{,}8$ \\
+Double DQN             & $28{,}7 \pm 0{,}2$ \;[80]  & $29{,}3 \pm 0{,}3$ \;[82]   & $+0{,}6$ \\
+\midrule
+\multicolumn{4}{@{}p{0.92\linewidth}@{}}{\footnotesize Efecto del futuro calculado sin redondear. Referencias: techo (optimizador con el bloque completo) $34{,}6$\,\%; sin batería $0$\,\%; aleatoria $-59{,}7 \pm 1{,}7$\,\%.} \\
+\bottomrule
+\end{tabular}

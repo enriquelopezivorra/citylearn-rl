@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from src.entorno import cargar_config, crear_entorno  # noqa: E402
 from src.evaluar import ejecutar_politica  # noqa: E402
 from src.qlearning import crear_acciones, discretizar  # noqa: E402

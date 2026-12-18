@@ -3,7 +3,7 @@ doble: false               # false = DQN; true = Double DQN
 info: 24h                  # información que ve la red: sin_futuro (13 variables), base (28) o 24h (33)
 n_acciones: 7              # las mismas acciones que el Q-learning final
 accion_autoconsumo: false  # true = agente híbrido: añade la acción "hacer autoconsumo"
-umbral_autoconsumo: 0.12   # precio a partir del cual el autoconsumo descarga (elegido en scripts/afinar_reglas.py)
+umbral_autoconsumo: 0.12   # precio a partir del cual el autoconsumo descarga (elegido en la fase 0 de scripts/experimento.py)
 neuronas: 64               # neuronas de cada una de las 2 capas ocultas
 tasa_aprendizaje: 0.001    # cuánto gira los pesos en cada paso (el "α" de la red)
 gamma: 0.99                # cuánto importa el futuro
